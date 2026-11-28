@@ -1,0 +1,9 @@
+# build output (the finished EXE is on the releases page)
+*.exe
+*.pdb
+
+# logs written by --log
+*.log
+
+# local analysis of the original, not part of the project
+decompiled/
