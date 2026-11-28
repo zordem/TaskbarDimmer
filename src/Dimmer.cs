@@ -20,6 +20,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows.Forms;
@@ -493,6 +494,13 @@ namespace TaskbarDimmer
             }
 
             ContextMenuStrip menu = new ContextMenuStrip();
+
+            // First line: name and version, for information only.
+            Version version = Assembly.GetExecutingAssembly().GetName().Version;
+            ToolStripMenuItem about = new ToolStripMenuItem("TaskbarDimmer " + version.ToString(3));
+            about.Enabled = false;
+            menu.Items.Add(about);
+            menu.Items.Add(new ToolStripSeparator());
 
             ToolStripMenuItem enabled = new ToolStripMenuItem("Dim taskbar");
             enabled.Checked = settings.Enabled;

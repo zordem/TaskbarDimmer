@@ -29,7 +29,7 @@ An icon appears in the notification area (next to the clock). Right-click it for
 - **Start with Windows**
 - **Exit**
 
-These choices are remembered under `HKEY_CURRENT_USER\Software\TaskbarDimmer`.
+The first line of the menu shows the version. These choices are remembered under `HKEY_CURRENT_USER\Software\TaskbarDimmer`.
 
 ### Command-line options
 
