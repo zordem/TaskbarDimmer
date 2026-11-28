@@ -25,10 +25,11 @@ An icon appears in the notification area (next to the clock). Right-click it for
 
 - **Dim taskbar** – on/off
 - **Strength** – 25, 50, 75 or 90 %
+- **Keep taskbar behind browser video** – on/off, see [below](#browser-video-and-a-click-on-the-desktop)
 - **Start with Windows**
 - **Exit**
 
-Strength and on/off are remembered under `HKEY_CURRENT_USER\Software\TaskbarDimmer`.
+These choices are remembered under `HKEY_CURRENT_USER\Software\TaskbarDimmer`.
 
 ### Command-line options
 
@@ -44,6 +45,7 @@ TaskbarDimmer.exe --quit
 | `--margin` | 30 | Width of the gradient the dimming fades out with towards the screen centre (pixels) |
 | `--poll` | 50 | Time between two checks of the mouse position in milliseconds |
 | `--no-tray` | – | No icon in the notification area |
+| `--no-video-fix` | – | Leave the taskbar alone when a browser video loses fullscreen (see below) |
 | `--log FILE` | – | Write events with timestamps to a file (for troubleshooting) |
 | `--quit` | – | Close the running program |
 
@@ -60,6 +62,22 @@ window, so the taskbar can be used as usual.
 
 The source code is in [`src/`](src); the top of [`Program.cs`](src/Program.cs) says what lives
 in which file.
+
+### Browser video and a click on the desktop
+
+Chromium browsers (Chrome, Edge, Brave ...) give up fullscreen in the background: when another
+window on the same monitor becomes active, they make their window one pixel row shorter, and
+Windows puts the taskbar across the video. A click on the desktop triggers this too, even on
+another monitor, because the desktop is a single window spanning all monitors.
+
+TaskbarDimmer recognises that case and puts the taskbar back behind the video, the way Windows
+does it for a fullscreen application. As soon as a window on the video's monitor becomes active
+or TaskbarDimmer exits, the taskbar is back in front. One pixel row of the taskbar stays visible
+at the bottom edge, because the browser window really is that much shorter.
+
+This can be switched off: untick "Keep taskbar behind browser video" in the menu of the icon, or
+start the program with `--no-video-fix`. TaskbarDimmer then only dims and never moves the
+taskbar.
 
 ### Limitation on Windows 11 26H2
 

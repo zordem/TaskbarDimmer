@@ -24,16 +24,18 @@ namespace TaskbarDimmer
 
         public readonly IntPtr Taskbar;     // window of the taskbar this overlay belongs to
         public RECT TaskbarRect;            // visible part of the taskbar (screen coordinates)
+        public RECT Monitor;                // the monitor the taskbar is on
         public bool Usable;                 // the taskbar is on screen (not auto-hidden)
         public bool Covered;                // a fullscreen window is on top of the taskbar
         public bool Raised;                 // the taskbar is in a higher band (Start menu open)
+        public bool Lowered;                // the Dimmer has put the taskbar behind a browser video
         public double Current;              // opacity right now, 0 to 255
         public int Target;                  // opacity currently being faded to
         public bool Snap;                   // apply the next target at once, without fading
         public readonly int Band;           // band of the overlay itself (see Native.BandOf)
 
-        // The shell reports that a fullscreen application has started or ended.
-        public event Action FullscreenChanged;
+        // The shell reports that a fullscreen application has started (true) or ended (false).
+        public event Action<bool> FullscreenChanged;
 
         // ---- Internal ----
 
@@ -87,7 +89,7 @@ namespace TaskbarDimmer
             if (m.Msg == AppBarMessage)
             {
                 if (m.WParam.ToInt64() == Native.ABN_FULLSCREENAPP && FullscreenChanged != null)
-                    FullscreenChanged();
+                    FullscreenChanged(m.LParam != IntPtr.Zero);
                 return;
             }
             base.WndProc(ref m);
@@ -125,6 +127,7 @@ namespace TaskbarDimmer
             RECT onScreen = RECT.Intersect(full, monitor);
 
             TaskbarRect = visiblePart;
+            Monitor = monitor;
             Usable = true;
 
             // The image depends only on size, edge and margin. When the taskbar slides in or out,
@@ -186,7 +189,7 @@ namespace TaskbarDimmer
             // For a fullscreen application Windows takes the "always on top" state away from the
             // taskbar, and the overlay slides behind the fullscreen window with it. When the
             // taskbar comes back, the overlay needs that state again as well.
-            if (IsTopMost(Taskbar) && !IsTopMost(Handle))
+            if (Native.IsTopMost(Taskbar) && !Native.IsTopMost(Handle))
                 Native.SetWindowPos(Handle, Native.HWND_TOPMOST, 0, 0, 0, 0, flags);
 
             IntPtr above = Native.GetWindow(Taskbar, Native.GW_HWNDPREV);
@@ -198,11 +201,6 @@ namespace TaskbarDimmer
         public bool OutOfPlace
         {
             get { return visible && Native.GetWindow(Taskbar, Native.GW_HWNDPREV) != Handle; }
-        }
-
-        static bool IsTopMost(IntPtr hwnd)
-        {
-            return (Native.GetWindowLong(hwnd, Native.GWL_EXSTYLE) & Native.WS_EX_TOPMOST) != 0;
         }
 
         static BLENDFUNCTION Blend(int alpha)

@@ -8,6 +8,9 @@
 //   3. The fade timer moves the actual opacity smoothly towards the target.
 //   4. CheckTaskbars() hides an overlay while a fullscreen window covers the taskbar, and
 //      otherwise makes sure it sits directly above the taskbar.
+//   5. One thing goes beyond dimming: if a browser video loses its fullscreen state only
+//      because the desktop was clicked, CheckTaskbars() puts the taskbar back behind the video
+//      (see IsVideoInBackground).
 //
 // To cost nothing in the background, as little as possible runs on speculation: Windows reports
 // window switches and fullscreen changes by itself, and the timers slow down or stop when there
@@ -122,7 +125,11 @@ namespace TaskbarDimmer
                 if (o == null)
                 {
                     o = new Overlay(hwnd);
-                    o.FullscreenChanged += delegate { WatchClosely("shell reports a fullscreen change"); };
+                    IntPtr taskbar = hwnd;
+                    o.FullscreenChanged += delegate(bool started)
+                    {
+                        WatchClosely("shell reports fullscreen " + (started ? "started" : "ended") + " (taskbar " + taskbar + ")");
+                    };
                 }
                 current.Add(o);
             }
@@ -167,7 +174,7 @@ namespace TaskbarDimmer
             {
                 if (ev == Native.EVENT_SYSTEM_FOREGROUND)
                 {
-                    WatchClosely("foreground window changed");
+                    WatchClosely(Log.Enabled ? "foreground window changed to " + Describe(hwnd) : "");
                     return;
                 }
 
@@ -189,6 +196,22 @@ namespace TaskbarDimmer
                 }
             }
             catch (Exception) { }   // an exception must not escape into the caller (Windows)
+        }
+
+        // For the log: window class and program a window belongs to, e.g. "Chrome_WidgetWin_1 (chrome)".
+        static string Describe(IntPtr hwnd)
+        {
+            StringBuilder cls = new StringBuilder(128);
+            Native.GetClassName(hwnd, cls, cls.Capacity);
+            string program = "?";
+            try
+            {
+                uint pid;
+                Native.GetWindowThreadProcessId(hwnd, out pid);
+                program = Process.GetProcessById((int)pid).ProcessName;
+            }
+            catch (Exception) { }
+            return cls + " (" + program + ")";
         }
 
         // ---- Position of the taskbar ----
@@ -246,6 +269,45 @@ namespace TaskbarDimmer
             return hwnd == taskbar || Native.IsChild(taskbar, hwnd);
         }
 
+        // Chromium browsers (Chrome, Edge, Brave ...) make a fullscreen window one pixel row
+        // shorter as soon as another window on the same monitor becomes active, so that Windows
+        // shows the taskbar again. To them the desktop counts as "on the same monitor", even
+        // when the click went to the desktop of another monitor. The result: the taskbar lies
+        // across a video that is still playing.
+        //
+        // This recognises that situation: the window seen in the middle of the monitor fills it
+        // except for the bottom pixel row, and the active window is the desktop or is on
+        // another monitor.
+        static bool IsVideoInBackground(Overlay o)
+        {
+            RECT m = o.Monitor;
+            POINT middle = new POINT((m.Left + m.Right) / 2, (m.Top + m.Bottom) / 2);
+            IntPtr seen = Native.GetAncestor(Native.WindowFromPoint(middle), Native.GA_ROOT);
+            if (!FillsMonitor(seen, m, 1)) return false;
+
+            IntPtr active = Native.GetForegroundWindow();
+            if (active == IntPtr.Zero) return o.Lowered;    // between two windows: leave things as they are
+            if (Native.IsDesktop(active)) return true;
+            return Native.MonitorFromWindow(active, Native.MONITOR_DEFAULTTONEAREST) !=
+                   Native.MonitorFromWindow(o.Taskbar, Native.MONITOR_DEFAULTTONEAREST);
+        }
+
+        // Does the window fill the monitor, apart from the given number of pixel rows at the bottom?
+        static bool FillsMonitor(IntPtr window, RECT monitor, int missingRows)
+        {
+            RECT r;
+            return window != IntPtr.Zero && Native.GetWindowRect(window, out r) &&
+                   r.Left == monitor.Left && r.Top == monitor.Top &&
+                   r.Right == monitor.Right && r.Bottom == monitor.Bottom - missingRows;
+        }
+
+        // Moves the taskbar to the back (HWND_BOTTOM) or to the front again (HWND_TOPMOST).
+        static void MoveTaskbar(Overlay o, IntPtr where)
+        {
+            Native.SetWindowPos(o.Taskbar, where, 0, 0, 0, 0,
+                Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
+        }
+
         void CheckTaskbars()
         {
             bool changed = false;
@@ -267,7 +329,28 @@ namespace TaskbarDimmer
                 }
                 if (raised) continue;
 
-                bool covered = IsCovered(o);
+                bool behindVideo = settings.BehindVideo && IsVideoInBackground(o);
+                if (behindVideo && (!o.Lowered || Native.IsTopMost(o.Taskbar)))
+                {
+                    // Do what Windows does for a fullscreen application: taskbar to the back.
+                    MoveTaskbar(o, Native.HWND_BOTTOM);
+                    o.Lowered = true;
+                    Log.Write("put behind a browser video: taskbar " + o.Taskbar);
+                }
+                else if (!behindVideo && o.Lowered)
+                {
+                    // Bring it back, unless the video itself is active again: then it fills the
+                    // monitor once more and Windows keeps the taskbar behind it by itself.
+                    o.Lowered = false;
+                    IntPtr active = Native.GetForegroundWindow();
+                    if (!FillsMonitor(active, o.Monitor, 0) && !FillsMonitor(active, o.Monitor, 1))
+                    {
+                        MoveTaskbar(o, Native.HWND_TOPMOST);
+                        Log.Write("brought back to the front: taskbar " + o.Taskbar);
+                    }
+                }
+
+                bool covered = behindVideo || IsCovered(o);
                 if (covered != o.Covered)
                 {
                     o.Covered = covered;
@@ -443,6 +526,18 @@ namespace TaskbarDimmer
             };
             menu.Items.Add(strength);
 
+            // See IsVideoInBackground. Switched off, the taskbar is left where Windows puts it.
+            ToolStripMenuItem behindVideo = new ToolStripMenuItem("Keep taskbar behind browser video");
+            behindVideo.Checked = settings.BehindVideo;
+            behindVideo.Click += delegate
+            {
+                settings.BehindVideo = !settings.BehindVideo;
+                behindVideo.Checked = settings.BehindVideo;
+                settings.Save();
+                CheckTaskbars();
+            };
+            menu.Items.Add(behindVideo);
+
             ToolStripMenuItem autostart = new ToolStripMenuItem("Start with Windows");
             autostart.Click += delegate { Settings.Autostart = !Settings.Autostart; };
             menu.Opening += delegate { autostart.Checked = Settings.Autostart; };
@@ -468,7 +563,12 @@ namespace TaskbarDimmer
             watchTimer.Stop();
             if (foregroundHook != IntPtr.Zero) Native.UnhookWinEvent(foregroundHook);
             foreach (IntPtr hook in explorerHooks) Native.UnhookWinEvent(hook);
-            foreach (Overlay o in overlays) o.Dispose();
+            foreach (Overlay o in overlays)
+            {
+                // Do not leave a taskbar behind that this program has moved to the back.
+                if (o.Lowered && Native.IsWindow(o.Taskbar)) MoveTaskbar(o, Native.HWND_TOPMOST);
+                o.Dispose();
+            }
             overlays.Clear();
             if (tray != null) { tray.Visible = false; tray.Dispose(); }
             if (trayIcon != IntPtr.Zero) Native.DestroyIcon(trayIcon);

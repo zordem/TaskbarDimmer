@@ -104,8 +104,10 @@ namespace TaskbarDimmer
         public const int SWP_NOSIZE = 0x1, SWP_NOMOVE = 0x2, SWP_NOACTIVATE = 0x10;
         public const int SWP_NOOWNERZORDER = 0x200, SWP_NOSENDCHANGING = 0x400;
         public const uint GW_HWNDPREV = 3;
+        public const uint GA_ROOT = 2;
         public const int MONITOR_DEFAULTTONEAREST = 2;
         public static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
+        public static readonly IntPtr HWND_BOTTOM = new IntPtr(1);
 
         public const int WM_CLOSE = 0x10, WM_SETTINGCHANGE = 0x1A, WM_DISPLAYCHANGE = 0x7E;
         public const int WM_DPICHANGED = 0x2E0, WM_APP = 0x8000;
@@ -119,6 +121,8 @@ namespace TaskbarDimmer
         [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hwnd, out RECT r);
         [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr hwnd, int index);
         [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr hwnd, uint cmd);
+        [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
+        [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
         [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
         [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr hwnd);
         [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
@@ -189,12 +193,29 @@ namespace TaskbarDimmer
 
         // ---- Helpers for finding the taskbar ----
 
-        public static bool IsTaskbar(IntPtr hwnd)
+        static string ClassOf(IntPtr hwnd)
         {
             StringBuilder name = new StringBuilder(64);
-            if (GetClassName(hwnd, name, name.Capacity) <= 0) return false;
-            string cls = name.ToString();
+            return GetClassName(hwnd, name, name.Capacity) > 0 ? name.ToString() : "";
+        }
+
+        public static bool IsTaskbar(IntPtr hwnd)
+        {
+            string cls = ClassOf(hwnd);
             return cls == TaskbarClass || cls == SecondaryTaskbarClass;
+        }
+
+        // The desktop (wallpaper and icons). It is a single window spanning all monitors.
+        public static bool IsDesktop(IntPtr hwnd)
+        {
+            string cls = ClassOf(hwnd);
+            return cls == "Progman" || cls == "WorkerW";
+        }
+
+        // "Always on top": the state the taskbar normally has and loses for a fullscreen application.
+        public static bool IsTopMost(IntPtr hwnd)
+        {
+            return (GetWindowLong(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
         }
 
         // Returns all taskbar windows.

@@ -1,7 +1,6 @@
 // Settings (command line and registry) and the optional log.
 
 using System;
-using System.Diagnostics;
 using System.IO;
 using System.Windows.Forms;
 using Microsoft.Win32;
@@ -15,12 +14,13 @@ namespace TaskbarDimmer
         public int Margin = 30;         // width of the gradient the dimming fades out with
         public int PollMs = 50;         // time between two checks of the mouse position
         public bool Enabled = true;
+        public bool BehindVideo = true; // put the taskbar back behind a browser video in the background
         public bool Tray = true;        // show an icon in the notification area
         public bool Quit;               // --quit: close the running instance
         public bool Help;               // --help or invalid arguments
         public string LogPath;
 
-        // Strength and on/off are stored here (HKEY_CURRENT_USER).
+        // What the menu of the icon changes is stored here (HKEY_CURRENT_USER).
         const string KeyPath = @"Software\TaskbarDimmer";
 
         const string RunPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -33,6 +33,7 @@ namespace TaskbarDimmer
             "  --margin PX  gradient margin towards the screen centre in pixels (default 30)\n" +
             "  --poll MS    interval for checking the mouse position in ms (default 50)\n" +
             "  --no-tray    no icon in the notification area\n" +
+            "  --no-video-fix  leave the taskbar alone when a browser video loses fullscreen\n" +
             "  --log FILE   write events (fullscreen detected etc.) to a file\n" +
             "  --quit       close the running instance";
 
@@ -48,6 +49,7 @@ namespace TaskbarDimmer
                     {
                         s.MaxAlpha = Convert.ToInt32(key.GetValue("Alpha", s.MaxAlpha));
                         s.Enabled = Convert.ToInt32(key.GetValue("Enabled", 1)) != 0;
+                        s.BehindVideo = Convert.ToInt32(key.GetValue("BehindVideo", 1)) != 0;
                     }
                 }
             }
@@ -59,6 +61,7 @@ namespace TaskbarDimmer
                 bool hasValue = i + 1 < args.Length;
 
                 if (arg == "--no-tray") s.Tray = false;
+                else if (arg == "--no-video-fix") s.BehindVideo = false;
                 else if (arg == "--quit") s.Quit = true;
                 else if (arg == "--help" || arg == "-h" || arg == "/?") s.Help = true;
                 else if (arg == "--log" && hasValue) s.LogPath = args[++i];
@@ -96,6 +99,7 @@ namespace TaskbarDimmer
                 {
                     key.SetValue("Alpha", MaxAlpha, RegistryValueKind.DWord);
                     key.SetValue("Enabled", Enabled ? 1 : 0, RegistryValueKind.DWord);
+                    key.SetValue("BehindVideo", BehindVideo ? 1 : 0, RegistryValueKind.DWord);
                 }
             }
             catch (Exception) { }
@@ -128,12 +132,11 @@ namespace TaskbarDimmer
         }
     }
 
-    // Log for troubleshooting (--log FILE). Each line: milliseconds since program start and the
-    // event. Without --log nothing happens here.
+    // Log for troubleshooting (--log FILE). Each line: date, time and the event. Without --log
+    // nothing happens here.
     static class Log
     {
         static StreamWriter writer;
-        static readonly Stopwatch clock = Stopwatch.StartNew();
 
         public static bool Enabled { get { return writer != null; } }
 
@@ -141,15 +144,17 @@ namespace TaskbarDimmer
         {
             try
             {
-                writer = new StreamWriter(path, false);
+                // Append, so an earlier run's events survive a restart.
+                writer = new StreamWriter(path, true);
                 writer.AutoFlush = true;
+                Write("TaskbarDimmer started");
             }
             catch (Exception) { writer = null; }
         }
 
         public static void Write(string text)
         {
-            if (writer != null) writer.WriteLine(clock.ElapsedMilliseconds + "\t" + text);
+            if (writer != null) writer.WriteLine(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff") + "\t" + text);
         }
     }
 }
