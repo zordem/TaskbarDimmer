@@ -1,6 +1,7 @@
 // Settings (command line and registry) and the optional log.
 
 using System;
+using System.Globalization;
 using System.IO;
 using System.Windows.Forms;
 using Microsoft.Win32;
@@ -15,6 +16,9 @@ namespace TaskbarDimmer
         public int PollMs = 50;         // time between two checks of the mouse position
         public bool Enabled = true;
         public bool BehindVideo = true; // put the taskbar back behind a browser video in the background
+        public bool UpdateCheck = true; // ask GitHub once a day whether there is a newer version
+        public DateTime LastUpdateCheck;    // when GitHub last answered (UTC)
+        public string LatestVersion;        // ... and what the newest version was, e.g. "1.2.0"
         public bool Tray = true;        // show an icon in the notification area
         public bool Quit;               // --quit: close the running instance
         public bool Help;               // --help or invalid arguments
@@ -34,6 +38,7 @@ namespace TaskbarDimmer
             "  --poll MS    interval for checking the mouse position in ms (default 50)\n" +
             "  --no-tray    no icon in the notification area\n" +
             "  --no-video-fix  leave the taskbar alone when a browser video loses fullscreen\n" +
+            "  --no-update-check  never ask GitHub whether there is a newer version\n" +
             "  --log FILE   write events (fullscreen detected etc.) to a file\n" +
             "  --quit       close the running instance";
 
@@ -50,6 +55,10 @@ namespace TaskbarDimmer
                         s.MaxAlpha = Convert.ToInt32(key.GetValue("Alpha", s.MaxAlpha));
                         s.Enabled = Convert.ToInt32(key.GetValue("Enabled", 1)) != 0;
                         s.BehindVideo = Convert.ToInt32(key.GetValue("BehindVideo", 1)) != 0;
+                        s.UpdateCheck = Convert.ToInt32(key.GetValue("UpdateCheck", 1)) != 0;
+                        s.LatestVersion = key.GetValue("LatestVersion") as string;
+                        DateTime.TryParse(key.GetValue("LastUpdateCheck") as string, CultureInfo.InvariantCulture,
+                            DateTimeStyles.None, out s.LastUpdateCheck);
                     }
                 }
             }
@@ -62,6 +71,7 @@ namespace TaskbarDimmer
 
                 if (arg == "--no-tray") s.Tray = false;
                 else if (arg == "--no-video-fix") s.BehindVideo = false;
+                else if (arg == "--no-update-check") s.UpdateCheck = false;
                 else if (arg == "--quit") s.Quit = true;
                 else if (arg == "--help" || arg == "-h" || arg == "/?") s.Help = true;
                 else if (arg == "--log" && hasValue) s.LogPath = args[++i];
@@ -100,6 +110,22 @@ namespace TaskbarDimmer
                     key.SetValue("Alpha", MaxAlpha, RegistryValueKind.DWord);
                     key.SetValue("Enabled", Enabled ? 1 : 0, RegistryValueKind.DWord);
                     key.SetValue("BehindVideo", BehindVideo ? 1 : 0, RegistryValueKind.DWord);
+                    key.SetValue("UpdateCheck", UpdateCheck ? 1 : 0, RegistryValueKind.DWord);
+                }
+            }
+            catch (Exception) { }
+        }
+
+        // Stores the answer of the daily update check. Kept apart from Save(), because this
+        // happens without the user having changed anything in the menu.
+        public void SaveUpdateResult()
+        {
+            try
+            {
+                using (RegistryKey key = Registry.CurrentUser.CreateSubKey(KeyPath))
+                {
+                    key.SetValue("LastUpdateCheck", LastUpdateCheck.ToString("s", CultureInfo.InvariantCulture));
+                    key.SetValue("LatestVersion", LatestVersion);
                 }
             }
             catch (Exception) { }

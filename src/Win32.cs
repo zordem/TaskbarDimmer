@@ -4,6 +4,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -140,6 +141,35 @@ namespace TaskbarDimmer
         // Undocumented, but present since Windows 8. See BandOf().
         [DllImport("user32.dll")] static extern bool GetWindowBand(IntPtr hwnd, out int band);
 
+        // ---- Keyboard, and which program a window belongs to ----
+
+        public const int VK_LWIN = 0x5B, VK_RWIN = 0x5C;    // the two Windows keys
+        const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+
+        [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
+        [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool QueryFullProcessImageName(IntPtr process, uint flags, StringBuilder path, ref int size);
+        [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
+
+        public static bool IsKeyDown(int key)
+        {
+            return (GetAsyncKeyState(key) & 0x8000) != 0;
+        }
+
+        // Name of the program a process is running, without path and ".exe", for example
+        // "explorer". Empty if Windows does not tell.
+        public static string ProgramOf(uint pid)
+        {
+            IntPtr process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
+            if (process == IntPtr.Zero) return "";
+
+            StringBuilder path = new StringBuilder(1024);
+            int size = path.Capacity;
+            bool found = QueryFullProcessImageName(process, 0, path, ref size);
+            CloseHandle(process);
+            return found ? Path.GetFileNameWithoutExtension(path.ToString()) : "";
+        }
+
         // ---- Semi-transparent windows and bitmaps ----
 
         public const int ULW_ALPHA = 2;
@@ -193,7 +223,7 @@ namespace TaskbarDimmer
 
         // ---- Helpers for finding the taskbar ----
 
-        static string ClassOf(IntPtr hwnd)
+        public static string ClassOf(IntPtr hwnd)
         {
             StringBuilder name = new StringBuilder(64);
             return GetClassName(hwnd, name, name.Capacity) > 0 ? name.ToString() : "";

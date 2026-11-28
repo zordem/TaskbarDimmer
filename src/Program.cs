@@ -9,6 +9,7 @@
 //   Dimmer.cs    control: find the taskbars, watch the mouse, fade, notification area
 //   Overlay.cs   the dimming window
 //   Settings.cs  command line, stored settings, log
+//   Releases.cs  asks GitHub for the newest released version
 //   Win32.cs     the Windows functions used
 //
 // Build: build.cmd. License: GNU General Public License v3.0, see LICENSE.
@@ -21,8 +22,8 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("TaskbarDimmer")]
 [assembly: AssemblyProduct("TaskbarDimmer")]
 [assembly: AssemblyDescription("Dims the Windows taskbar while the mouse is not on it.")]
-[assembly: AssemblyVersion("1.1.1.0")]
-[assembly: AssemblyFileVersion("1.1.1.0")]
+[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyFileVersion("1.2.0.0")]
 
 namespace TaskbarDimmer
 {

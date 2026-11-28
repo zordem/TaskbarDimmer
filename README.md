@@ -26,15 +26,19 @@ An icon appears in the notification area (next to the clock). Right-click it for
 - **Dim taskbar** – on/off
 - **Strength** – 25, 50, 75 or 90 %
 - **Keep taskbar behind browser video** – on/off, see [below](#browser-video-and-a-click-on-the-desktop)
+- **Check for updates once a day** – on/off, see [below](#update-check)
 - **Start with Windows**
 - **Exit**
 
-The first line of the menu shows the version. These choices are remembered under `HKEY_CURRENT_USER\Software\TaskbarDimmer`.
+The first line of the menu shows the version, and below it a line appears once a newer version
+has been released; a click on that line opens the download page. These choices are remembered
+under `HKEY_CURRENT_USER\Software\TaskbarDimmer`.
 
 ### Command-line options
 
 ```
-TaskbarDimmer.exe [--alpha N] [--fade MS] [--margin PX] [--poll MS] [--no-tray] [--log FILE]
+TaskbarDimmer.exe [--alpha N] [--fade MS] [--margin PX] [--poll MS] [--no-tray]
+                  [--no-video-fix] [--no-update-check] [--log FILE]
 TaskbarDimmer.exe --quit
 ```
 
@@ -46,6 +50,7 @@ TaskbarDimmer.exe --quit
 | `--poll` | 50 | Time between two checks of the mouse position in milliseconds |
 | `--no-tray` | – | No icon in the notification area |
 | `--no-video-fix` | – | Leave the taskbar alone when a browser video loses fullscreen (see below) |
+| `--no-update-check` | – | Never ask GitHub whether there is a newer version (see below) |
 | `--log FILE` | – | Write events with timestamps to a file (for troubleshooting) |
 | `--quit` | – | Close the running program |
 
@@ -55,6 +60,10 @@ A black, semi-transparent window lies on top of every taskbar. Mouse clicks pass
 window, so the taskbar can be used as usual.
 
 - While the mouse is on the taskbar the window is faded out, otherwise it is faded in.
+- All taskbars are also bright while they are used without the mouse being on them: while a
+  Windows key is held, while the Start menu, the search, the quick settings, the notification
+  centre, the widgets or the hidden icons are open, while the mouse is on a thumbnail or a jump
+  list, and for 8 seconds after the keyboard focus went to the taskbar (Win+T, Win+B).
 - When a fullscreen application (game, video) covers the taskbar, the window disappears at once
   and is back at once afterwards.
 - Multiple monitors, a taskbar on another screen edge and different display scaling per monitor
@@ -79,11 +88,25 @@ This can be switched off: untick "Keep taskbar behind browser video" in the menu
 start the program with `--no-video-fix`. TaskbarDimmer then only dims and never moves the
 taskbar.
 
-### Limitation on Windows 11 26H2
+### Update check
 
-While the Start menu is open, Windows puts the main taskbar into a higher window layer. An
-ordinary program cannot place a window above it there. During that time the main taskbar is
-therefore not dimmed; once the Start menu closes, it is dimmed again with a smooth fade.
+Once a day TaskbarDimmer asks GitHub which version is the newest: it requests the address of
+the [latest release](https://github.com/zordem/TaskbarDimmer/releases/latest) and reads where
+it redirects to. Nothing is downloaded or installed, and nothing is sent apart from that
+request. The first request is made ten minutes after the program has started, so it does not
+get in the way while the computer starts. The time of the last answer is stored, so a restart
+does not ask again.
+
+This can be switched off: untick "Check for updates once a day" in the menu of the icon, or
+start the program with `--no-update-check`. Without the icon (`--no-tray`) there is no check
+either.
+
+### Windows 11 26H2
+
+While the Start menu or Task View is open, Windows puts the taskbar into a higher window layer.
+An ordinary program cannot place a window above it there, so the dimming window is hidden for
+that time. With the Start menu this makes no difference, because the taskbar is bright then
+anyway. In Task View it means that the taskbar is not dimmed.
 
 ## Building it yourself
 
@@ -101,6 +124,7 @@ gradient margin (30 px). Under the hood TaskbarDimmer is more economical:
 
 | | Easy Setting Box | TaskbarDimmer |
 | --- | --- | --- |
+| Bright while | the mouse is on the taskbar | also Windows key, Start menu, flyouts, keyboard focus |
 | Mouse polling | 40×/s, all the time | 20×/s, 5×/s after 2 s without movement |
 | Detecting fullscreen | polled 40×/s | Windows reports the change; additionally polled 2×/s |
 | Fading | image redrawn on every step | image drawn once, then only the opacity changes |
@@ -109,7 +133,7 @@ gradient margin (30 px). Under the hood TaskbarDimmer is more economical:
 | Window order | overlay at the very top | overlay directly above the taskbar; thumbnails and menus stay bright |
 | Finding taskbars | on window events only | additionally rechecked every 2 s |
 | Display scaling | one scale for all monitors | per monitor |
-| Size | part of Easy Setting Box | a single 30 KB EXE |
+| Size | part of Easy Setting Box | a single 40 KB EXE |
 
 An auto-hidden taskbar has not been tested.
 

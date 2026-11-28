@@ -4,7 +4,9 @@
 // The flow in short:
 //   1. DetectTaskbars() looks for all taskbars and puts an overlay on top of each.
 //   2. A timer checks the mouse position. If the mouse is on a taskbar, that taskbar's target is
-//      0 (bright), otherwise the configured strength. UpdateTargets() decides this.
+//      0 (bright), otherwise the configured strength. UpdateTargets() decides this. All
+//      taskbars are bright as well while they are used without the mouse: Windows key, Start
+//      menu, a flyout (see IsShellInUse).
 //   3. The fade timer moves the actual opacity smoothly towards the target.
 //   4. CheckTaskbars() hides an overlay while a fullscreen window covers the taskbar, and
 //      otherwise makes sure it sits directly above the taskbar.
@@ -18,6 +20,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Drawing;
 using System.Reflection;
@@ -36,6 +39,24 @@ namespace TaskbarDimmer
         const int WatchMs = 1200;       // how long that close watch lasts
         const int IdleAfterMs = 2000;   // once the mouse has been still this long, check it less often
         const int RescanMs = 2000;      // check whether taskbars have appeared or disappeared
+        const int KeyboardMs = 8000;    // stay bright this long after the taskbar got the keyboard focus
+
+        // The update check keeps out of the way while the computer starts, and afterwards
+        // looks once an hour whether a day has passed since the last answer.
+        const int UpdateDelayMs = 10 * 60 * 1000;
+        const int UpdateTickMs = 60 * 60 * 1000;
+
+        // The version of this program with three numbers, like the ones on GitHub ("1.2.0").
+        static readonly Version ThisVersion =
+            new Version(Assembly.GetExecutingAssembly().GetName().Version.ToString(3));
+
+        // The programs that show the Start menu, the search, the quick settings, the
+        // notification centre and the widgets.
+        static readonly string[] ShellPrograms =
+        {
+            "startmenuexperiencehost", "searchhost", "shellexperiencehost", "shellhost", "widgets", "widgetboard"
+        };
+        const string TaskViewClass = "XamlExplorerHostIslandWindow";
 
         readonly Settings settings;
         List<Overlay> overlays = new List<Overlay>();
@@ -48,12 +69,21 @@ namespace TaskbarDimmer
         readonly Timer watchTimer = new Timer();
         long watchUntil;
 
+        readonly Timer updateTimer = new Timer();
+        readonly BackgroundWorker updateWorker = new BackgroundWorker();    // asks GitHub off the main thread
+
         // Notifications about other programs' windows. The delegate has to live in a field,
         // otherwise the runtime collects it while Windows is still calling it.
         readonly Native.WinEventProc winEventProc;
         readonly List<IntPtr> explorerHooks = new List<IntPtr>();
         IntPtr foregroundHook;
-        uint explorerPid;
+        uint explorerPid, taskbarThread;
+
+        // See IsShellInUse.
+        bool shellInUse;
+        IntPtr activeWindow;
+        long keyboardUntil;
+        readonly Dictionary<uint, bool> shellProcesses = new Dictionary<uint, bool>();
 
         NotifyIcon tray;
         IntPtr trayIcon;
@@ -85,9 +115,19 @@ namespace TaskbarDimmer
             mouseTimer.Interval = settings.PollMs;
             mouseTimer.Tick += OnMouseTimer;
 
+            updateTimer.Interval = UpdateDelayMs;
+            updateTimer.Tick += delegate
+            {
+                updateTimer.Interval = UpdateTickMs;
+                CheckForUpdate();
+            };
+            updateWorker.DoWork += delegate(object sender, DoWorkEventArgs e) { e.Result = Releases.Latest(); };
+            updateWorker.RunWorkerCompleted += OnUpdateAnswer;
+
             if (settings.Tray) CreateTrayIcon();
             DetectTaskbars();
             mouseTimer.Start();
+            if (settings.Tray) updateTimer.Start();     // the menu is the only place the result shows
         }
 
         // ---- Finding the taskbars ----
@@ -141,7 +181,7 @@ namespace TaskbarDimmer
             // The taskbars belong to Explorer. If it was restarted, it has a new process ID and
             // the notifications have to be registered again.
             uint pid = 0;
-            if (taskbars.Count > 0) Native.GetWindowThreadProcessId(taskbars[0], out pid);
+            taskbarThread = taskbars.Count > 0 ? Native.GetWindowThreadProcessId(taskbars[0], out pid) : 0;
             if (pid != explorerPid)
             {
                 explorerPid = pid;
@@ -176,6 +216,7 @@ namespace TaskbarDimmer
                 if (ev == Native.EVENT_SYSTEM_FOREGROUND)
                 {
                     WatchClosely(Log.Enabled ? "foreground window changed to " + Describe(hwnd) : "");
+                    CheckShellUse();
                     return;
                 }
 
@@ -202,17 +243,9 @@ namespace TaskbarDimmer
         // For the log: window class and program a window belongs to, e.g. "Chrome_WidgetWin_1 (chrome)".
         static string Describe(IntPtr hwnd)
         {
-            StringBuilder cls = new StringBuilder(128);
-            Native.GetClassName(hwnd, cls, cls.Capacity);
-            string program = "?";
-            try
-            {
-                uint pid;
-                Native.GetWindowThreadProcessId(hwnd, out pid);
-                program = Process.GetProcessById((int)pid).ProcessName;
-            }
-            catch (Exception) { }
-            return cls + " (" + program + ")";
+            uint pid;
+            Native.GetWindowThreadProcessId(hwnd, out pid);
+            return Native.ClassOf(hwnd) + " (" + Native.ProgramOf(pid) + ")";
         }
 
         // ---- Position of the taskbar ----
@@ -363,6 +396,77 @@ namespace TaskbarDimmer
             if (changed) UpdateTargets();
         }
 
+        // ---- Use of the taskbar without the mouse on it ----
+
+        // The taskbar is also in use
+        //   - while a Windows key is held,
+        //   - while the Start menu or a flyout is open or the mouse is on one,
+        //   - for a few seconds after the keyboard focus went to the taskbar (Win+T, Win+B).
+        bool IsShellInUse()
+        {
+            if (Native.IsKeyDown(Native.VK_LWIN) || Native.IsKeyDown(Native.VK_RWIN)) return true;
+
+            IntPtr active = Native.GetForegroundWindow();
+            if (active != activeWindow)
+            {
+                activeWindow = active;
+                // A taskbar that becomes the active window while the mouse is elsewhere was
+                // reached with the keyboard. With the mouse, being on it is what counts.
+                bool byKeyboard = OverlayFor(active) != null && !IsMouseOnTaskbar();
+                keyboardUntil = byKeyboard ? clock.ElapsedMilliseconds + KeyboardMs : 0;
+            }
+            if (clock.ElapsedMilliseconds < keyboardUntil) return true;
+
+            IntPtr underMouse = Native.GetAncestor(Native.WindowFromPoint(cursor), Native.GA_ROOT);
+            return IsFlyout(active) || IsFlyout(underMouse);
+        }
+
+        // Does the window belong to the taskbar without being one: Start menu, search, quick
+        // settings, notification centre, widgets, hidden icons, thumbnails, jump lists?
+        bool IsFlyout(IntPtr hwnd)
+        {
+            if (hwnd == IntPtr.Zero || OverlayFor(hwnd) != null) return false;
+
+            uint pid;
+            uint thread = Native.GetWindowThreadProcessId(hwnd, out pid);
+
+            // Explorer also shows the desktop and the folder windows. Only what it shows from
+            // the thread of the taskbar belongs to the taskbar. The exception is the flyout of
+            // the Task View button. The Alt+Tab switcher is the same kind of window, but it is
+            // the active window while it shows, and it has nothing to do with the taskbar.
+            if (pid == explorerPid)
+                return thread == taskbarThread || (hwnd != activeWindow && Native.ClassOf(hwnd) == TaskViewClass);
+
+            bool isShellProgram;
+            if (!shellProcesses.TryGetValue(pid, out isShellProgram))
+            {
+                string program = Native.ProgramOf(pid).ToLowerInvariant();
+                isShellProgram = Array.IndexOf(ShellPrograms, program) >= 0;
+                shellProcesses[pid] = isShellProgram;
+            }
+            return isShellProgram;
+        }
+
+        bool IsMouseOnTaskbar()
+        {
+            foreach (Overlay o in overlays)
+            {
+                RECT bar = o.TaskbarRect;
+                if (o.Usable && bar.Contains(cursor)) return true;
+            }
+            return false;
+        }
+
+        void CheckShellUse()
+        {
+            bool inUse = IsShellInUse();
+            if (inUse == shellInUse) return;
+
+            shellInUse = inUse;
+            Log.Write(inUse ? "in use without the mouse (Windows key, Start menu or a flyout)" : "no longer in use without the mouse");
+            UpdateTargets();
+        }
+
         // ---- Mouse and fading ----
 
         void OnMouseTimer(object sender, EventArgs e)
@@ -376,6 +480,7 @@ namespace TaskbarDimmer
                 lastMouseMove = now;
                 UpdateTargets();
             }
+            CheckShellUse();
 
             // Normally check every CheckMs. While something is going on (taskbar covered or
             // raised, overlay out of place), check on every tick.
@@ -396,6 +501,7 @@ namespace TaskbarDimmer
             if (now - lastRescan >= RescanMs)
             {
                 lastRescan = now;
+                shellProcesses.Clear();     // process IDs get reused, so do not remember them for long
                 List<IntPtr> taskbars = Native.FindTaskbars();
                 bool same = taskbars.Count == overlays.Count;
                 for (int i = 0; same && i < taskbars.Count; i++) same = OverlayFor(taskbars[i]) != null;
@@ -435,7 +541,7 @@ namespace TaskbarDimmer
 
                 RECT bar = o.TaskbarRect;
                 bool mouseOnTaskbar = bar.Contains(cursor);
-                o.Target = settings.Enabled && !mouseOnTaskbar ? settings.MaxAlpha : 0;
+                o.Target = settings.Enabled && !mouseOnTaskbar && !shellInUse ? settings.MaxAlpha : 0;
 
                 if (o.Snap)
                 {
@@ -475,6 +581,40 @@ namespace TaskbarDimmer
             if (!stillFading) fadeTimer.Stop();
         }
 
+        // ---- Is there a newer version? ----
+
+        // Asks GitHub, unless it has already answered within the last day. The time of the last
+        // answer is stored, so restarting the program or the computer does not ask again.
+        void CheckForUpdate()
+        {
+            if (!settings.UpdateCheck || updateWorker.IsBusy) return;
+
+            TimeSpan sinceLastAnswer = (DateTime.UtcNow - settings.LastUpdateCheck).Duration();
+            if (sinceLastAnswer < TimeSpan.FromDays(1)) return;
+
+            updateWorker.RunWorkerAsync();
+        }
+
+        // Back on the main thread with the answer.
+        void OnUpdateAnswer(object sender, RunWorkerCompletedEventArgs e)
+        {
+            Version latest = e.Result as Version;
+            Log.Write("update check: " + (latest == null ? "no answer" : "the newest release is " + latest));
+            if (latest == null) return;     // no network or the like: the next tick tries again
+
+            settings.LastUpdateCheck = DateTime.UtcNow;
+            settings.LatestVersion = latest.ToString();
+            settings.SaveUpdateResult();
+        }
+
+        // The newest version GitHub has reported, if it is newer than this program. Otherwise null.
+        Version NewerVersion()
+        {
+            Version latest;
+            bool known = Version.TryParse(settings.LatestVersion, out latest);
+            return known && latest > ThisVersion ? latest : null;
+        }
+
         // ---- Icon in the notification area ----
 
         void CreateTrayIcon()
@@ -496,10 +636,25 @@ namespace TaskbarDimmer
             ContextMenuStrip menu = new ContextMenuStrip();
 
             // First line: name and version, for information only.
-            Version version = Assembly.GetExecutingAssembly().GetName().Version;
-            ToolStripMenuItem about = new ToolStripMenuItem("TaskbarDimmer " + version.ToString(3));
+            ToolStripMenuItem about = new ToolStripMenuItem("TaskbarDimmer " + ThisVersion);
             about.Enabled = false;
             menu.Items.Add(about);
+
+            // Second line, only there once a newer version has been found: a click opens the
+            // page it can be downloaded from.
+            ToolStripMenuItem update = new ToolStripMenuItem();
+            update.Click += delegate
+            {
+                try { Process.Start(Releases.Page); }
+                catch (Exception) { }
+            };
+            menu.Items.Add(update);
+            menu.Opening += delegate
+            {
+                Version newer = NewerVersion();
+                update.Visible = newer != null;
+                if (newer != null) update.Text = "Version " + newer + " is available";
+            };
             menu.Items.Add(new ToolStripSeparator());
 
             ToolStripMenuItem enabled = new ToolStripMenuItem("Dim taskbar");
@@ -546,6 +701,16 @@ namespace TaskbarDimmer
             };
             menu.Items.Add(behindVideo);
 
+            ToolStripMenuItem updateCheck = new ToolStripMenuItem("Check for updates once a day");
+            updateCheck.Checked = settings.UpdateCheck;
+            updateCheck.Click += delegate
+            {
+                settings.UpdateCheck = !settings.UpdateCheck;
+                updateCheck.Checked = settings.UpdateCheck;
+                settings.Save();
+            };
+            menu.Items.Add(updateCheck);
+
             ToolStripMenuItem autostart = new ToolStripMenuItem("Start with Windows");
             autostart.Click += delegate { Settings.Autostart = !Settings.Autostart; };
             menu.Opening += delegate { autostart.Checked = Settings.Autostart; };
@@ -569,6 +734,7 @@ namespace TaskbarDimmer
             fadeTimer.Stop();
             detectTimer.Stop();
             watchTimer.Stop();
+            updateTimer.Stop();
             if (foregroundHook != IntPtr.Zero) Native.UnhookWinEvent(foregroundHook);
             foreach (IntPtr hook in explorerHooks) Native.UnhookWinEvent(hook);
             foreach (Overlay o in overlays)
