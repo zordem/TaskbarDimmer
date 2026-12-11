@@ -19,8 +19,8 @@ The EXE is not signed, so Windows SmartScreen asks on first start
 
 Whoever can write to the folder the EXE is in can replace it. If other people use the computer
 too, put it where only you or only administrators can write, for example
-`%LOCALAPPDATA%\Programs\TaskbarDimmer` or `C:\Program Files\TaskbarDimmer`. "Start with
-Windows" remembers the folder, so move the file first and tick that menu item afterwards.
+`%LOCALAPPDATA%\Programs\TaskbarDimmer` or `C:\Program Files\TaskbarDimmer`. After moving the
+file, tick "Start with Windows" again (see below).
 
 If Easy Setting Box is running, turn off "Adjust Taskbar Brightness" there, otherwise the taskbar
 is dimmed twice.
@@ -39,6 +39,12 @@ An icon appears in the notification area (next to the clock). Right-click it for
 The first line of the menu shows the version, and below it a line appears once a newer version
 has been released; a click on that line opens the download page. These choices are remembered
 under `HKEY_CURRENT_USER\Software\TaskbarDimmer`.
+
+"Start with Windows" copies nothing: it notes the place of the EXE in the list of programs
+Windows starts after sign-in (the one Task Manager shows under "Startup apps"). The menu item is
+ticked only while that really works, that is, while the entry points to this EXE and is not
+switched off in Task Manager. If the EXE has been moved, the item is no longer ticked; ticking it
+again writes the new place.
 
 ### Command-line options
 
@@ -59,6 +65,9 @@ TaskbarDimmer.exe --quit
 | `--no-update-check` | – | Never ask GitHub whether there is a newer version (see below) |
 | `--log FILE` | – | Write events with timestamps to a file (for troubleshooting) |
 | `--quit` | – | Close the running program |
+
+Options apply to the run they are given for and are not stored. Only what is changed in the menu
+is.
 
 ## How it works
 
@@ -99,7 +108,7 @@ taskbar.
 Once a day TaskbarDimmer asks GitHub which version is the newest: it requests the address of
 the [latest release](https://github.com/zordem/TaskbarDimmer/releases/latest) and reads where
 it redirects to. Nothing is downloaded or installed, and nothing is sent apart from that
-request. The first request is made ten minutes after the program has started, so it does not
+request, which is encrypted (HTTPS with TLS 1.2). The first request is made ten minutes after the program has started, so it does not
 get in the way while the computer starts. The time of the last answer is stored, so a restart
 does not ask again.
 

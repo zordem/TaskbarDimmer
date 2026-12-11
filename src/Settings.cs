@@ -27,7 +27,10 @@ namespace TaskbarDimmer
         // What the menu of the icon changes is stored here (HKEY_CURRENT_USER).
         const string KeyPath = @"Software\TaskbarDimmer";
 
+        // "Start with Windows" is an entry under Run. Task Manager can switch such an entry off
+        // without removing it, and notes that under StartupApproved.
         const string RunPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
+        const string ApprovedPath = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
         const string RunName = "TaskbarDimmer";
 
         public const string Usage =
@@ -101,19 +104,22 @@ namespace TaskbarDimmer
             return Math.Max(min, Math.Min(max, value));
         }
 
-        public void Save()
+        // Stores the one value that was just changed in the menu, under the name Load() reads it
+        // by. Only that one: what came from the command line is meant for this run and must
+        // not end up in the registry along with it.
+        public void Save(string name, int value)
         {
             try
             {
                 using (RegistryKey key = Registry.CurrentUser.CreateSubKey(KeyPath))
-                {
-                    key.SetValue("Alpha", MaxAlpha, RegistryValueKind.DWord);
-                    key.SetValue("Enabled", Enabled ? 1 : 0, RegistryValueKind.DWord);
-                    key.SetValue("BehindVideo", BehindVideo ? 1 : 0, RegistryValueKind.DWord);
-                    key.SetValue("UpdateCheck", UpdateCheck ? 1 : 0, RegistryValueKind.DWord);
-                }
+                    key.SetValue(name, value, RegistryValueKind.DWord);
             }
             catch (Exception) { }
+        }
+
+        public void Save(string name, bool value)
+        {
+            Save(name, value ? 1 : 0);
         }
 
         // Stores the answer of the daily update check. Kept apart from Save(), because this
@@ -131,15 +137,34 @@ namespace TaskbarDimmer
             catch (Exception) { }
         }
 
-        // "Start with Windows": an entry under ...\CurrentVersion\Run of the signed-in user.
+        // What the Run entry contains: the path of this EXE in quotes.
+        static string RunCommand
+        {
+            get { return "\"" + Application.ExecutablePath + "\""; }
+        }
+
+        // "Start with Windows". True only if Windows really starts this EXE: the entry has to
+        // point to it (not to a place it was moved away from), and it must not be switched off
+        // in Task Manager. Setting it to true writes the entry anew and switches it on.
         public static bool Autostart
         {
             get
             {
                 try
                 {
-                    using (RegistryKey key = Registry.CurrentUser.OpenSubKey(RunPath))
-                        return key != null && key.GetValue(RunName) != null;
+                    using (RegistryKey run = Registry.CurrentUser.OpenSubKey(RunPath))
+                    {
+                        // Options somebody added after the path are fine.
+                        string command = run == null ? null : run.GetValue(RunName) as string;
+                        if (command == null || !command.StartsWith(RunCommand, StringComparison.OrdinalIgnoreCase))
+                            return false;
+                    }
+                    using (RegistryKey approved = Registry.CurrentUser.OpenSubKey(ApprovedPath))
+                    {
+                        // No note means on. Otherwise the first byte tells: even is on, odd is off.
+                        byte[] note = approved == null ? null : approved.GetValue(RunName) as byte[];
+                        return note == null || note.Length == 0 || note[0] % 2 == 0;
+                    }
                 }
                 catch (Exception) { return false; }
             }
@@ -147,10 +172,14 @@ namespace TaskbarDimmer
             {
                 try
                 {
-                    using (RegistryKey key = Registry.CurrentUser.CreateSubKey(RunPath))
+                    using (RegistryKey run = Registry.CurrentUser.CreateSubKey(RunPath))
                     {
-                        if (value) key.SetValue(RunName, "\"" + Application.ExecutablePath + "\"");
-                        else key.DeleteValue(RunName, false);
+                        if (value) run.SetValue(RunName, RunCommand);
+                        else run.DeleteValue(RunName, false);
+                    }
+                    using (RegistryKey approved = Registry.CurrentUser.OpenSubKey(ApprovedPath, true))
+                    {
+                        if (approved != null) approved.DeleteValue(RunName, false);
                     }
                 }
                 catch (Exception) { }

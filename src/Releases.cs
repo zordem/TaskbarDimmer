@@ -19,8 +19,9 @@ namespace TaskbarDimmer
         {
             try
             {
-                // GitHub requires TLS 1.2, which this old runtime does not use by itself.
-                ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
+                // GitHub requires TLS 1.2. By itself this old runtime offers only the outdated
+                // versions before it, so allow 1.2 and nothing older.
+                ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
 
                 HttpWebRequest request = (HttpWebRequest)WebRequest.Create(Page);
                 request.Method = "HEAD";            // the headers are enough

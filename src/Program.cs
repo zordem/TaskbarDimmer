@@ -22,8 +22,8 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("TaskbarDimmer")]
 [assembly: AssemblyProduct("TaskbarDimmer")]
 [assembly: AssemblyDescription("Dims the Windows taskbar while the mouse is not on it.")]
-[assembly: AssemblyVersion("1.2.0.0")]
-[assembly: AssemblyFileVersion("1.2.0.0")]
+[assembly: AssemblyVersion("1.2.1.0")]
+[assembly: AssemblyFileVersion("1.2.1.0")]
 
 namespace TaskbarDimmer
 {

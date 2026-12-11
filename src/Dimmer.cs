@@ -663,7 +663,7 @@ namespace TaskbarDimmer
             {
                 settings.Enabled = !settings.Enabled;
                 enabled.Checked = settings.Enabled;
-                settings.Save();
+                settings.Save("Enabled", settings.Enabled);
                 UpdateTargets();
             };
             menu.Items.Add(enabled);
@@ -677,7 +677,7 @@ namespace TaskbarDimmer
                 item.Click += delegate
                 {
                     settings.MaxAlpha = alpha;
-                    settings.Save();
+                    settings.Save("Alpha", alpha);
                     UpdateTargets();
                 };
                 strength.DropDownItems.Add(item);
@@ -696,7 +696,7 @@ namespace TaskbarDimmer
             {
                 settings.BehindVideo = !settings.BehindVideo;
                 behindVideo.Checked = settings.BehindVideo;
-                settings.Save();
+                settings.Save("BehindVideo", settings.BehindVideo);
                 CheckTaskbars();
             };
             menu.Items.Add(behindVideo);
@@ -707,7 +707,7 @@ namespace TaskbarDimmer
             {
                 settings.UpdateCheck = !settings.UpdateCheck;
                 updateCheck.Checked = settings.UpdateCheck;
-                settings.Save();
+                settings.Save("UpdateCheck", settings.UpdateCheck);
             };
             menu.Items.Add(updateCheck);
 
