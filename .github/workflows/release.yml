@@ -1,0 +1,78 @@
+# Builds TaskbarDimmer.exe on GitHub and publishes it as a release.
+#
+# It starts when a tag like v1.2.1 is pushed. The message of the tag becomes the release notes:
+#
+#     git tag -a v1.2.1 -F notes.md --cleanup=verbatim
+#     git push origin v1.2.1
+#
+# The EXE gets an attestation, a signed statement by GitHub that it was built here from this
+# source. Anybody can check it:
+#
+#     gh attestation verify TaskbarDimmer.exe -R zordem/TaskbarDimmer
+#
+# Started by hand ("Run workflow"), it only builds and attests, as a trial run without a release.
+
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+jobs:
+  release:
+    runs-on: windows-latest
+    permissions:
+      contents: write       # create the release
+      id-token: write       # sign the attestation
+      attestations: write   # store the attestation
+
+    steps:
+      # The actions are pinned to an exact commit, so a changed tag cannot swap them.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1    # v7.0.1
+
+      - name: Build
+        shell: cmd
+        run: call build.cmd
+
+      # Tag v1.2.1 has to come with an EXE that calls itself 1.2.1 (set in src/Program.cs).
+      - name: Check that the tag matches the version of the EXE
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        run: |
+          $built = (Get-Item TaskbarDimmer.exe).VersionInfo.FileVersion
+          $tagged = $env:GITHUB_REF_NAME.TrimStart('v') + '.0'
+          if ($built -ne $tagged) { throw "The tag says $tagged, but the EXE is version $built." }
+
+      - name: Attest the EXE
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6      # v4.2.2
+        with:
+          subject-path: TaskbarDimmer.exe
+
+      - name: Keep the EXE of a trial run
+        if: github.ref_type != 'tag'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9    # v7.0.2
+        with:
+          name: TaskbarDimmer
+          path: TaskbarDimmer.exe
+
+      - name: Publish the release
+        if: github.ref_type == 'tag'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The checkout keeps the tag without its message, so fetch the tag itself.
+          git fetch --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
+          git tag -l --format='%(contents)' "$GITHUB_REF_NAME" > notes.md
+          cat >> notes.md <<'END'
+
+          ## Download
+
+          `TaskbarDimmer.exe` below is all you need. It requires the .NET Framework 4.x, which is part of Windows 10 and 11.
+
+          The file was built by GitHub from this source. To check that:
+          `gh attestation verify TaskbarDimmer.exe -R zordem/TaskbarDimmer`
+          END
+          gh release create "$GITHUB_REF_NAME" TaskbarDimmer.exe \
+            --title "TaskbarDimmer ${GITHUB_REF_NAME#v}" --notes-file notes.md --verify-tag

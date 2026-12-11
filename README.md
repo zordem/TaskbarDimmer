@@ -14,7 +14,13 @@ Samsung Easy Setting Box. It needs neither Easy Setting Box nor a Samsung monito
 Requires Windows 10 or 11. The .NET Framework 4.x it needs is already part of Windows.
 
 The EXE is not signed, so Windows SmartScreen asks on first start
-("More info" → "Run anyway").
+("More info" → "Run anyway"). How to make sure the file is the real one is described under
+[Checking the download](#checking-the-download).
+
+Whoever can write to the folder the EXE is in can replace it. If other people use the computer
+too, put it where only you or only administrators can write, for example
+`%LOCALAPPDATA%\Programs\TaskbarDimmer` or `C:\Program Files\TaskbarDimmer`. "Start with
+Windows" remembers the folder, so move the file first and tick that menu item afterwards.
 
 If Easy Setting Box is running, turn off "Adjust Taskbar Brightness" there, otherwise the taskbar
 is dimmed twice.
@@ -107,6 +113,25 @@ While the Start menu or Task View is open, Windows puts the taskbar into a highe
 An ordinary program cannot place a window above it there, so the dimming window is hidden for
 that time. With the Start menu this makes no difference, because the taskbar is bright then
 anyway. In Task View it means that the taskbar is not dimmed.
+
+## Checking the download
+
+Releases newer than 1.2.0 are not built on the author's computer but by GitHub, with the
+[workflow](.github/workflows/release.yml) in this repository. GitHub signs a statement
+(attestation) saying which source the EXE was built from, and a published release can no longer
+be changed. Both can be checked with the [GitHub CLI](https://cli.github.com); use the tag of
+the release you downloaded:
+
+```
+gh attestation verify TaskbarDimmer.exe -R zordem/TaskbarDimmer
+gh release verify-asset v1.2.1 TaskbarDimmer.exe -R zordem/TaskbarDimmer
+```
+
+The first command confirms that the file was built by this repository from the published
+source, the second that it is exactly the file attached to that release.
+
+Without the CLI, compare the SHA-256 value shown next to the file on the release page with the
+output of `Get-FileHash TaskbarDimmer.exe` in PowerShell.
 
 ## Building it yourself
 
