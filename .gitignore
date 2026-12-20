@@ -4,6 +4,3 @@
 
 # logs written by --log
 *.log
-
-# local analysis of the original, not part of the project
-decompiled/
