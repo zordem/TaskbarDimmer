@@ -69,6 +69,9 @@ TaskbarDimmer.exe --quit
 Options apply to the run they are given for and are not stored. Only what is changed in the menu
 is.
 
+The log is meant for troubleshooting. Every run adds to the file and nothing ever shortens it,
+so start without `--log` again and delete the file once you are done.
+
 ## How it works
 
 A black, semi-transparent window lies on top of every taskbar. Mouse clicks pass through that
@@ -150,6 +153,10 @@ build.cmd
 
 The script uses the C# compiler that ships with Windows (.NET Framework 4.x). Nothing has to be
 installed. That is why the source code sticks to C# 5.
+
+`test.cmd` builds and runs the tests in [`test/`](test). They check what is written to the
+registry under a name of their own (`TaskbarDimmerTest`), so the real settings stay untouched,
+and they ask GitHub once for the newest release.
 
 ## Differences from the original
 

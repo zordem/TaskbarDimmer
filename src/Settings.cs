@@ -24,14 +24,22 @@ namespace TaskbarDimmer
         public bool Help;               // --help or invalid arguments
         public string LogPath;
 
+        // The tests (test.cmd) are built with TEST. They get a name of their own, so they cannot
+        // touch the real settings or the real autostart entry.
+#if TEST
+        const string Name = "TaskbarDimmerTest";
+#else
+        const string Name = "TaskbarDimmer";
+#endif
+
         // What the menu of the icon changes is stored here (HKEY_CURRENT_USER).
-        const string KeyPath = @"Software\TaskbarDimmer";
+        const string KeyPath = @"Software\" + Name;
 
         // "Start with Windows" is an entry under Run. Task Manager can switch such an entry off
         // without removing it, and notes that under StartupApproved.
         const string RunPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
         const string ApprovedPath = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
-        const string RunName = "TaskbarDimmer";
+        const string RunName = Name;
 
         public const string Usage =
             "TaskbarDimmer [options]\n\n" +
@@ -55,10 +63,12 @@ namespace TaskbarDimmer
                 {
                     if (key != null)
                     {
-                        s.MaxAlpha = Convert.ToInt32(key.GetValue("Alpha", s.MaxAlpha));
-                        s.Enabled = Convert.ToInt32(key.GetValue("Enabled", 1)) != 0;
-                        s.BehindVideo = Convert.ToInt32(key.GetValue("BehindVideo", 1)) != 0;
-                        s.UpdateCheck = Convert.ToInt32(key.GetValue("UpdateCheck", 1)) != 0;
+                        // A value that is missing or not a number counts as not set. It must
+                        // not take the values after it down with it.
+                        s.MaxAlpha = key.GetValue("Alpha") as int? ?? s.MaxAlpha;
+                        s.Enabled = (key.GetValue("Enabled") as int? ?? 1) != 0;
+                        s.BehindVideo = (key.GetValue("BehindVideo") as int? ?? 1) != 0;
+                        s.UpdateCheck = (key.GetValue("UpdateCheck") as int? ?? 1) != 0;
                         s.LatestVersion = key.GetValue("LatestVersion") as string;
                         DateTime.TryParse(key.GetValue("LastUpdateCheck") as string, CultureInfo.InvariantCulture,
                             DateTimeStyles.None, out s.LastUpdateCheck);
@@ -209,7 +219,9 @@ namespace TaskbarDimmer
 
         public static void Write(string text)
         {
-            if (writer != null) writer.WriteLine(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff") + "\t" + text);
+            if (writer == null) return;
+            try { writer.WriteLine(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff") + "\t" + text); }
+            catch (Exception) { writer = null; }    // disk full or drive gone: stop logging, keep dimming
         }
     }
 }

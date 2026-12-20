@@ -35,6 +35,11 @@ jobs:
         shell: cmd
         run: call build.cmd
 
+      # Nothing is attested or published if a test fails.
+      - name: Test
+        shell: cmd
+        run: call test.cmd
+
       # Tag v1.2.1 has to come with an EXE that calls itself 1.2.1 (set in src/Program.cs).
       - name: Check that the tag matches the version of the EXE
         if: github.ref_type == 'tag'
@@ -64,6 +69,13 @@ jobs:
         run: |
           # The checkout keeps the tag without its message, so fetch the tag itself.
           git fetch --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
+
+          # A tag made without -a has no message; git would hand out the commit message instead.
+          if [ "$(git cat-file -t "$GITHUB_REF_NAME")" != tag ]; then
+            echo "::error::Tag $GITHUB_REF_NAME has no message. Delete it and create it with 'git tag -a'."
+            exit 1
+          fi
+
           git tag -l --format='%(contents)' "$GITHUB_REF_NAME" > notes.md
           cat >> notes.md <<'END'
 
