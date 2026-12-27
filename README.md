@@ -176,7 +176,7 @@ gradient margin (30 px). Under the hood TaskbarDimmer is more economical:
 | Display scaling | one scale for all monitors | per monitor |
 | Size | part of Easy Setting Box | a single 40 KB EXE |
 
-An auto-hidden taskbar has not been tested.
+An auto-hidden taskbar has only been tested with a simulated taskbar window, not with the real one.
 
 ## License
 

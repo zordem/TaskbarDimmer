@@ -138,6 +138,9 @@ namespace TaskbarDimmer
         [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hwnd, int msg, IntPtr w, IntPtr l);
         [DllImport("user32.dll")] public static extern bool DestroyIcon(IntPtr icon);
 
+        // See MonitorOfTaskbar().
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr GetProp(IntPtr hwnd, string name);
+
         // Undocumented, but present since Windows 8. See BandOf().
         [DllImport("user32.dll")] static extern bool GetWindowBand(IntPtr hwnd, out int band);
 
@@ -272,6 +275,18 @@ namespace TaskbarDimmer
                 return true;
             }, IntPtr.Zero);
             return found;
+        }
+
+        // The monitor a taskbar belongs to. An auto-hidden taskbar can lie mostly on a neighbouring
+        // monitor, so its position alone is misleading. Explorer notes the right monitor on the
+        // window (undocumented); without a valid note, the position has to do.
+        public static IntPtr MonitorOfTaskbar(IntPtr taskbar)
+        {
+            IntPtr noted = GetProp(taskbar, "TaskbarMonitor");
+            MONITORINFO info = new MONITORINFO();
+            info.cbSize = Marshal.SizeOf(typeof(MONITORINFO));
+            if (noted != IntPtr.Zero && GetMonitorInfo(noted, ref info)) return noted;
+            return MonitorFromWindow(taskbar, MONITOR_DEFAULTTONEAREST);
         }
 
         static bool bandApiAvailable = true;

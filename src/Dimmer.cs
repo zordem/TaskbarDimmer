@@ -259,7 +259,7 @@ namespace TaskbarDimmer
             monitor.cbSize = Marshal.SizeOf(typeof(MONITORINFO));
 
             if (!Native.IsWindowVisible(o.Taskbar) || !Native.GetWindowRect(o.Taskbar, out bar) ||
-                !Native.GetMonitorInfo(Native.MonitorFromWindow(o.Taskbar, Native.MONITOR_DEFAULTTONEAREST), ref monitor))
+                !Native.GetMonitorInfo(Native.MonitorOfTaskbar(o.Taskbar), ref monitor))
             {
                 o.SetUnusable();
                 return;
@@ -323,7 +323,7 @@ namespace TaskbarDimmer
             if (active == IntPtr.Zero) return o.Lowered;    // between two windows: leave things as they are
             if (Native.IsDesktop(active)) return true;
             return Native.MonitorFromWindow(active, Native.MONITOR_DEFAULTTONEAREST) !=
-                   Native.MonitorFromWindow(o.Taskbar, Native.MONITOR_DEFAULTTONEAREST);
+                   Native.MonitorOfTaskbar(o.Taskbar);
         }
 
         // Does the window fill the monitor, apart from the given number of pixel rows at the bottom?
