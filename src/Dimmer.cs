@@ -347,7 +347,12 @@ namespace TaskbarDimmer
             bool changed = false;
             foreach (Overlay o in overlays)
             {
-                if (!Native.IsWindow(o.Taskbar)) { DetectSoon(); return; }
+                if (!Native.IsWindow(o.Taskbar))
+                {
+                    // This runs more often than every 300 ms; restarting the timer would starve it.
+                    if (!detectTimer.Enabled) DetectSoon();
+                    return;
+                }
                 if (!o.Usable) continue;
 
                 // Since Windows 11 26H2, Windows lifts the main taskbar into a higher band while
